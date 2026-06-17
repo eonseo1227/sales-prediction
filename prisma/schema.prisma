@@ -1,0 +1,107 @@
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model User {
+  id        Int      @id @default(autoincrement())
+  email     String   @unique
+  password  String
+  name      String?
+  createdAt DateTime @default(now())
+  stores    Store[]
+
+  @@map("users")
+}
+
+model Store {
+  id               Int               @id @default(autoincrement())
+  name             String
+  userId           Int
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  merchantProducts MerchantProduct[]
+  predictions      Prediction[]
+
+  @@map("stores")
+}
+
+model Product {
+  id               Int               @id @default(autoincrement())
+  name             String
+  standardCategory String            @map("standard_category")
+  merchantProducts MerchantProduct[]
+  largeMartMaps    ProductLargeMartMap[]
+
+  @@map("products")
+}
+
+model LargeMartProduct {
+  id            Int                   @id @default(autoincrement())
+  name          String
+  category      String
+  largeMartMaps ProductLargeMartMap[]
+
+  @@map("large_mart_products")
+}
+
+model ProductLargeMartMap {
+  id                 Int              @id @default(autoincrement())
+  productId          Int              @map("product_id")
+  largeMartProductId Int              @map("large_mart_product_id")
+  product            Product          @relation(fields: [productId], references: [id], onDelete: Cascade)
+  largeMartProduct   LargeMartProduct @relation(fields: [largeMartProductId], references: [id], onDelete: Cascade)
+
+  @@map("product_large_mart_map")
+}
+
+model MerchantProduct {
+  id                  Int       @id @default(autoincrement())
+  storeId             Int       @map("store_id")
+  productId           Int       @map("product_id")
+  merchantProductName String    @map("merchant_product_name")
+  store               Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product             Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  sales               Sale[]
+
+  @@map("merchant_products")
+}
+
+model Sale {
+  id                Int             @id @default(autoincrement())
+  merchantProductId Int             @map("merchant_product_id")
+  monthId           Int             @map("month_id")
+  qty               Int
+  unitPrice         Int             @map("unit_price")
+  revenue           Int
+  merchantProduct   MerchantProduct @relation(fields: [merchantProductId], references: [id], onDelete: Cascade)
+  timeMonth         TimeMonth       @relation(fields: [monthId], references: [id], onDelete: Cascade)
+
+  @@map("sales")
+}
+
+model TimeMonth {
+  id         Int    @id
+  year       Int
+  month      Int
+  monthLabel String @map("month_label")
+  sales      Sale[]
+
+  @@map("time_month")
+}
+
+model Prediction {
+  id             Int      @id @default(autoincrement())
+  storeId        Int      @map("store_id")
+  productId      Int      @map("product_id")
+  monthId        Int      @map("month_id")
+  target         String   
+  predictedValue Float    @map("predicted_value")
+  generatedAt    DateTime @default(now()) @map("generated_at")
+  store          Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@map("predictions")
+}
