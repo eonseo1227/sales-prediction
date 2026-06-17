@@ -78,6 +78,94 @@ interface DashboardData {
   }
 }
 
+const staticUser = { id: 1, email: 'merchant@example.com', name: 'Demo Merchant' }
+const staticStores = [{ id: 1, name: 'Demo Store' }]
+
+const isStaticExport = () =>
+  process.env.NEXT_PUBLIC_STATIC_EXPORT === 'true' ||
+  (typeof window !== 'undefined' && window.location.hostname.endsWith('github.io'))
+
+const createStaticSales = (): SaleItem[] => [
+  { id: 1, date: '2026-01', store: 'Demo Store', item: 'Premium Apple', product_id: 1, qty: 82, price: 3000, revenue: 246000 },
+  { id: 2, date: '2026-01', store: 'Demo Store', item: 'Local Rice', product_id: 2, qty: 45, price: 12000, revenue: 540000 },
+  { id: 3, date: '2026-02', store: 'Demo Store', item: 'Premium Apple', product_id: 1, qty: 95, price: 3000, revenue: 285000 },
+  { id: 4, date: '2026-02', store: 'Demo Store', item: 'Fresh Milk', product_id: 3, qty: 130, price: 2800, revenue: 364000 },
+  { id: 5, date: '2026-03', store: 'Demo Store', item: 'Premium Apple', product_id: 1, qty: 105, price: 3200, revenue: 336000 },
+  { id: 6, date: '2026-03', store: 'Demo Store', item: 'Fresh Milk', product_id: 3, qty: 148, price: 2800, revenue: 414400 },
+]
+
+const staticProducts: ProductOption[] = [
+  { id: 1, store: 'Demo Store', name: 'Premium Apple' },
+  { id: 2, store: 'Demo Store', name: 'Local Rice' },
+  { id: 3, store: 'Demo Store', name: 'Fresh Milk' },
+]
+
+const staticRecommendations: RecommendationItem[] = [
+  { name: 'Seasonal Fruit Set', category: 'Gift' },
+  { name: 'Ready-to-cook Soup Kit', category: 'Meal Kit' },
+  { name: 'Small Store Exclusive Snack', category: 'Snack' },
+  { name: 'Local Produce Bundle', category: 'Fresh' },
+]
+
+const buildStaticDashboard = (sales: SaleItem[]): DashboardData => {
+  const byMonthMap = new Map<string, number>()
+  const byItemMap = new Map<string, { qty: number; revenue: number }>()
+
+  sales.forEach((sale) => {
+    byMonthMap.set(sale.date, (byMonthMap.get(sale.date) || 0) + sale.revenue)
+    const item = byItemMap.get(sale.item) || { qty: 0, revenue: 0 }
+    item.qty += sale.qty
+    item.revenue += sale.revenue
+    byItemMap.set(sale.item, item)
+  })
+
+  const totalRevenue = sales.reduce((sum, sale) => sum + sale.revenue, 0)
+  const totalQty = sales.reduce((sum, sale) => sum + sale.qty, 0)
+
+  return {
+    byMonth: Array.from(byMonthMap.entries()).map(([date, revenue]) => ({
+      monthId: Number(date.replace('-', '')),
+      label: date,
+      revenue,
+    })),
+    byItem: Array.from(byItemMap.entries()).map(([name, value]) => ({ name, qty: value.qty })),
+    best5: Array.from(byItemMap.entries())
+      .map(([name, value]) => ({ name, revenue: value.revenue, qty: value.qty }))
+      .sort((a, b) => b.revenue - a.revenue)
+      .slice(0, 5),
+    stats: {
+      totalRevenue,
+      totalQty,
+      avgUnitPrice: totalQty ? Math.round(totalRevenue / totalQty) : 0,
+      transactionCount: sales.length,
+      targetMonthLabel: '2026-04',
+    },
+  }
+}
+
+const buildStaticPredictions = (sales: SaleItem[]): PredictionItem[] =>
+  staticProducts.map((product) => {
+    const productSales = sales.filter((sale) => sale.product_id === product.id).slice(-3)
+    const lastSale = productSales[productSales.length - 1]
+    const avgQty = productSales.length
+      ? Math.round(productSales.reduce((sum, sale) => sum + sale.qty, 0) / productSales.length)
+      : 0
+    const avgRevenue = productSales.length
+      ? Math.round(productSales.reduce((sum, sale) => sum + sale.revenue, 0) / productSales.length)
+      : 0
+
+    return {
+      name: product.name,
+      productId: product.id,
+      predicted_qty: avgQty,
+      predicted_revenue: avgRevenue,
+      last_qty: lastSale?.qty || 0,
+      last_revenue: lastSale?.revenue || 0,
+      trend: avgQty >= (lastSale?.qty || 0) ? 'up' : 'down',
+      diff: Math.abs(avgQty - (lastSale?.qty || 0)),
+    }
+  })
+
 export default function Home() {
   // 1. 상태 정의
   const [user, setUser] = useState<UserState | null>(null)
@@ -121,6 +209,19 @@ export default function Home() {
 
   // 2. 초기 로드 (자동 로그인 처리)
   useEffect(() => {
+    if (isStaticExport()) {
+      const initialSales = createStaticSales()
+      setUser(staticUser)
+      setStores(staticStores)
+      setSelectedStore(staticStores[0])
+      setSales(initialSales)
+      setProducts(staticProducts)
+      setRecommendations(staticRecommendations)
+      setPredictions(buildStaticPredictions(initialSales))
+      setDashboardData(buildStaticDashboard(initialSales))
+      return
+    }
+
     const savedUser = localStorage.getItem('user')
     const savedStores = localStorage.getItem('stores')
     const savedSelectedStore = localStorage.getItem('selectedStore')
@@ -150,6 +251,16 @@ export default function Home() {
     if (!user) return
     setLoadingData(true)
     try {
+      if (isStaticExport()) {
+        const nextSales = sales.length ? sales : createStaticSales()
+        setSales(nextSales)
+        setProducts(staticProducts)
+        setRecommendations(staticRecommendations)
+        setPredictions(buildStaticPredictions(nextSales))
+        setDashboardData(buildStaticDashboard(nextSales))
+        return
+      }
+
       const headers = { 'x-user-id': user.id.toString() }
       
       // API 병렬 호출
@@ -190,6 +301,19 @@ export default function Home() {
     setLoadingLogin(true)
     setLoginError('')
     try {
+      if (isStaticExport()) {
+        const initialSales = createStaticSales()
+        setUser(staticUser)
+        setStores(staticStores)
+        setSelectedStore(staticStores[0])
+        setSales(initialSales)
+        setProducts(staticProducts)
+        setRecommendations(staticRecommendations)
+        setPredictions(buildStaticPredictions(initialSales))
+        setDashboardData(buildStaticDashboard(initialSales))
+        return
+      }
+
       const res = await fetch('/api/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -235,6 +359,20 @@ export default function Home() {
     setLoadingData(true)
     setSeedMessage('')
     try {
+      if (isStaticExport()) {
+        const initialSales = createStaticSales()
+        setUser(staticUser)
+        setStores(staticStores)
+        setSelectedStore(staticStores[0])
+        setSales(initialSales)
+        setProducts(staticProducts)
+        setRecommendations(staticRecommendations)
+        setPredictions(buildStaticPredictions(initialSales))
+        setDashboardData(buildStaticDashboard(initialSales))
+        setSeedMessage('Demo data has been reset.')
+        return
+      }
+
       const res = await fetch('/api/debug/seed')
       const data = await res.json()
       if (data.success) {
@@ -259,6 +397,14 @@ export default function Home() {
     }
   }
 
+  const applyStaticSales = (nextSales: SaleItem[]) => {
+    setSales(nextSales)
+    setProducts(staticProducts)
+    setRecommendations(staticRecommendations)
+    setPredictions(buildStaticPredictions(nextSales))
+    setDashboardData(buildStaticDashboard(nextSales))
+  }
+
   // 8. 단일 판매 데이터 추가/수정
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -274,6 +420,28 @@ export default function Home() {
     }
 
     try {
+      if (isStaticExport()) {
+        const product = staticProducts.find((item) => item.id === payload.product_id)
+        const nextSale: SaleItem = {
+          id: formEditId || Date.now(),
+          date: formDate,
+          store: selectedStore.name,
+          item: product?.name || 'Custom Product',
+          product_id: payload.product_id,
+          qty: payload.qty,
+          price: payload.price,
+          revenue: payload.qty * payload.price,
+        }
+        const nextSales = formEditId
+          ? sales.map((sale) => (sale.id === formEditId ? nextSale : sale))
+          : [...sales, nextSale]
+        applyStaticSales(nextSales)
+        setFormQty('')
+        setFormPrice('')
+        setFormEditId(null)
+        return
+      }
+
       const res = await fetch('/api/sales', {
         method: 'POST',
         headers: { 
@@ -302,6 +470,11 @@ export default function Home() {
     if (!selectedStore || !confirm('이 판매 기록을 정말 삭제하시겠습니까?') || !user) return
 
     try {
+      if (isStaticExport()) {
+        applyStaticSales(sales.filter((sale) => sale.id !== saleId))
+        return
+      }
+
       const res = await fetch('/api/sales', {
         method: 'POST',
         headers: { 
@@ -336,6 +509,33 @@ export default function Home() {
     if (!selectedStore || !csvText || !user) return
 
     try {
+      if (isStaticExport()) {
+        const rows = csvText
+          .trim()
+          .split('\n')
+          .slice(1)
+          .map((row, index) => {
+            const [date, name, qty, price] = row.split(',').map((value) => value.trim())
+            const existingProduct = staticProducts.find((product) => product.name === name) || staticProducts[index % staticProducts.length]
+            const parsedQty = Number(qty) || 0
+            const parsedPrice = Number(price) || 0
+
+            return {
+              id: Date.now() + index,
+              date,
+              store: selectedStore.name,
+              item: name || existingProduct.name,
+              product_id: existingProduct.id,
+              qty: parsedQty,
+              price: parsedPrice,
+              revenue: parsedQty * parsedPrice,
+            }
+          })
+        applyStaticSales([...sales, ...rows])
+        alert(`${rows.length} demo rows uploaded.`)
+        return
+      }
+
       const res = await fetch('/api/sales', {
         method: 'POST',
         headers: { 
